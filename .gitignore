@@ -1,0 +1,19 @@
+# Exam data, grades and grading keys are not part of this repository
+data/
+questions/
+*.xlsx
+*.zip
+*.jpg
+*.jpeg
+*.png
+# Outputs
+results/
+logs/
+*.jsonl
+*.log
+*.claim
+# Environments and caches
+venv/
+__pycache__/
+*.pyc
+.DS_Store
