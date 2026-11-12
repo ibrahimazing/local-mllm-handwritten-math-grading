@@ -47,12 +47,18 @@ the paths in the job scripts).
 | `grade_local.py` | Runner: grades the answer images with a locally served model and writes one JSONL row per request. Re-running resumes unfinished work. |
 | `build_questions.py` | Builds the per-test question tables, in the format the original pipeline expects, from the correction key. |
 | `summarise.py` | Collapses a results file to one row per answer (maximum and median of the runs) and joins the human grade. |
-| `analysis/rq1_agreement.py` | RQ1: exact agreement, agreement within 1 point, MAE, RMSE, signed bias, share of deviations of 3 points or more, and quadratic weighted kappa with bootstrap confidence intervals; also the human-human baseline and run-to-run consistency. |
+| `analysis/rq1_agreement.py` | RQ1: exact agreement, agreement within 1 point, MAE, RMSE, signed bias, share of deviations of 3 points or more, and quadratic weighted kappa with bootstrap confidence intervals; also the human-human baseline and run-to-run consistency. Answers with a failed run are flagged; metrics are reported with and without them. |
+| `analysis/parser_audit.py` | Classifies every graded run by what the original score parser did (dropped decimal, running sum read, corrected total, missing "Total", cut-off output, ...). |
+| `analysis/build_review_workbook.py` | Builds a review workbook per run for accuracy and failure analysis: links to the image, grading-key row and human grade, live agreement formulas, coding columns with a seeded sample, plus an HTML page with typeset maths. |
+| `analysis/render_math.py` | Converts the LaTeX/Markdown in solutions and model explanations to readable text (Excel) and to HTML for MathJax. |
+| `analysis/requirements-analysis.txt` | Python packages for the analysis scripts. |
 | `jobs/grade.sbatch` | Slurm job for VUB's Hydra cluster: serves one model and grades the tests. |
 | `jobs/grade_ugent.sbatch` | The same job for the HPC-UGent cluster `litleo`. Only paths, the module line and resources differ. |
 | `jobs/pull_vllm.sbatch` | Pulls the vLLM container. |
 | `jobs/download_model.sbatch`, `jobs/download_model_ugent.sh` | Download model weights and record the exact revision. |
 | `jobs/setup_ugent.sh` | One-time setup on HPC-UGent: Python environment and container copy. |
+| `jobs/pin_and_download_ugent.sh` | Pins a model's current Hugging Face revision (shared by both clusters) and downloads it on HPC-UGent. |
+| `jobs/submit_race.sh` | Queues the full runs (Qwen, Gemma 4, Magistral) with a pilot first for Gemma 4 and Magistral. |
 | `MODELS.md` | Models, server settings, hardware routes and example commands. |
 | `requirements.txt` | Python package versions used on the cluster. |
 

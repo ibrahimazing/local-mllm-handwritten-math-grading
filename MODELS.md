@@ -59,6 +59,23 @@ sbatch -p ampere_gpu -N 1 --gpus=2 --cpus-per-task=32 \
 sbatch --time=04:00:00 --export=ALL,MODEL=qwen3.8-27b,SETS=FIRST_BONUS_TEST:ENG,LIMIT=100,ITER=1,CONC=1,TAG=latency,VLLM_ARGS="--reasoning-parser qwen3" grade_ugent.sbatch
 ```
 
+## Runs used for the thesis (decided 12 Nov 2026)
+
+All three models run fully on route A (litleo, 1 x H100 NVL), so that grading times are comparable. Route B (Hydra) has
+95 GB of scratch, which holds only one model next to the container, so Gemma 4 and Magistral cannot be stored there.
+`jobs/submit_race.sh` queues the runs; Gemma 4 and Magistral first get a 20-answer pilot, and their full run starts
+only if the pilot job succeeds (`--dependency=afterok`). Results go to separate folders per route:
+
+| Route | Pilot results | Full-run results |
+| --- | --- | --- |
+| A (litleo) | `results/<model>/pilot_litleo` | `results/<model>/full_litleo` |
+| B (Hydra) | `results/<model>/pilot_hydra` | `results/<model>/full` |
+
+Model revisions are pinned once in `$VSC_DATA/thesis/model_revisions/<short name>.json` (`jobs/pin_and_download_ugent.sh`)
+and every download uses that revision. Magistral's repository holds its weights twice; only
+`consolidated.safetensors` (Mistral format, loaded with `--load_format mistral`) is kept on the cluster, and the ten
+Hugging Face-format shards were deleted on 12 Nov 2026 to free shared scratch space.
+
 `CLAIM=<name>` lets the same run be queued on both routes: the first job to start writes
 `results/<model>/<name>.claim`, and a later job with the same claim exits without doing anything.
 
