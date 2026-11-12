@@ -46,18 +46,18 @@ import html as H  # noqa: E402
 
 TESTS = {"FIRST_BONUS_TEST": ("Test 1", "Bonus 1"), "SECOND_BONUS_TEST": ("Test 2", "Bonus 2"),
          "THIRD_BONUS_TEST": ("Test 3", "Bonus 3")}
-CODES = [  # code, stage, short definition (draft: finalise in the codebook appendix)
+CODES = [  # code, stage, definition (codebook agreed by the authors, 12 Nov 2026)
     ("VIS", "1 Visual perception", "Handwriting, symbols or numbers misread from the image"),
     ("SPAT", "2 Spatial interpretation", "Layout misread: wrong order of steps, crossed-out work counted, parts linked wrongly"),
     ("CAL", "3 Mathematical processing", "Model makes an arithmetic or algebra error when checking the work"),
     ("REAS", "3 Mathematical processing", "Faulty logical reasoning about whether a step follows"),
     ("KNOW", "3 Mathematical processing", "Wrong mathematical fact or rule applied"),
     ("MIS", "3 Mathematical processing", "Misunderstands what the question asks"),
-    ("CTX", "3 Mathematical processing", "Ignores or misuses the question context, solution or given information"),
-    ("RUB-IT", "4 Rubric application", "Rubric item interpreted too strictly / differently than intended"),
-    ("RUB-IR", "4 Rubric application", "Irrelevant rubric item applied or relevant item ignored"),
-    ("RUB-UG", "4 Rubric application", "Under-grading: credit withheld that the key awards"),
-    ("RUB-MG", "4 Rubric application", "Over-grading (more generous): credit given that the key does not award"),
+    ("CTX", "3 Mathematical processing", "Ignores or misuses the question context, solution or given information. Or loses track of earlier steps"),
+    ("RUB-IT", "4 Rubric application", "Scores something that was not part of the criteria"),
+    ("RUB-IR", "4 Rubric application", "Scores correctly and according to the criteria but assigned score is incorrect"),
+    ("RUB-UG", "4 Rubric application", "Unclear scoring reasons"),
+    ("RUB-MG", "4 Rubric application", "Missing a score entirely"),
     ("FMT", "5 Output format", "No parsable score, or the score line is misread by the parser"),
     ("REF", "Not a model failure", "Reference disagreement: the model's grade is defensible on inspection"),
     ("UNCLEAR", "Not a model failure", "Cannot be determined from image, explanation and reasoning"),
@@ -150,7 +150,7 @@ def main():
     ng = gr.max_row
 
     # ---- Codebook
-    cb.append(["code", "stage", "definition (draft - finalise before coding)"])
+    cb.append(["code", "stage", "definition"])
     for c in CODES:
         cb.append(list(c))
     style_header(cb)
