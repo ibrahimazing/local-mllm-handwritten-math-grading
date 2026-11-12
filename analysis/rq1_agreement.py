@@ -14,6 +14,12 @@ Metrics per model x aggregation x scope (all, per test, per test-question):
 Run-to-run consistency per model: mean SD of the 5 runs, share of answers with 5 identical scores,
 share of runs the parser could not read (FMT candidates).
 
+Parse failures (decision Ibrahim, 12 Nov 2026): an answer where one or more of the 5 runs could not
+be parsed (or returned an API error) is FLAGGED (flag_parse_fail), but its max, median, min, range
+and SD are still computed over the runs that did parse. Metrics are reported twice: for all
+answers with at least one parsed run, and for unflagged answers only (sensitivity check).
+Every run is also classified by parser_audit.py (rq1_parser_issues.csv and parser_* columns).
+
 Usage (on Hydra, venv active):
   python rq1_agreement.py --results ../../results --tag full \
       --grades "../../data/Grades Bonus 1-3.xlsx" \
@@ -28,6 +34,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from parser_audit import classify
 import pandas as pd
 from sklearn.metrics import cohen_kappa_score
 
@@ -87,7 +94,15 @@ def load_runs(results: Path, tag: str) -> pd.DataFrame:
     df = pd.DataFrame(rows)
     if df.empty:
         raise SystemExit(f"No results found under {results}/*/{tag}/")
-    return df[df["error"].isna()]
+    # API errors count as failed runs (kept, not dropped), so they are flagged like parse failures
+    err = df["error"].notna()
+    df.loc[err, "score"] = np.nan
+    df.loc[err, "parse_ok"] = False
+    audit = df.apply(lambda r: classify(r.get("output"), None if pd.isna(r["score"]) else r["score"],
+                                        r.get("finish_reason")), axis=1, result_type="expand")
+    df[["parser_issue", "parser_issue_label", "parser_read", "stated_final_total"]] = audit
+    df.loc[err, "parser_issue"] = "API_ERROR"
+    return df
 
 
 def load_gpt(path: Path) -> pd.DataFrame:
@@ -96,14 +111,24 @@ def load_gpt(path: Path) -> pd.DataFrame:
         g["iteration"] = 1
     g["model"] = "GPT-5.1"
     g["parse_ok"] = g["score"].notna()
-    return g[["model", "identifier", "iteration", "score", "parse_ok"]]
+    g["parser_issue"] = np.where(g["parse_ok"], "NOT_AUDITED", "PARSE_FAIL")
+    return g[["model", "identifier", "iteration", "score", "parse_ok", "parser_issue"]]
 
 
 def aggregate(runs: pd.DataFrame) -> pd.DataFrame:
     agg = runs.groupby(["model", "identifier"]).agg(
         n_runs=("iteration", "size"), n_parsed=("parse_ok", "sum"),
-        score_max=("score", "max"), score_median=("score", "median"), score_sd=("score", "std"),
-        n_distinct=("score", "nunique")).reset_index()
+        score_max=("score", "max"), score_median=("score", "median"), score_min=("score", "min"),
+        score_sd=("score", "std"), n_distinct=("score", "nunique")).reset_index()
+    agg["score_range"] = agg["score_max"] - agg["score_min"]
+    agg["flag_parse_fail"] = agg["n_parsed"] < agg["n_runs"]
+    agg["all_runs_failed"] = agg["n_parsed"] == 0
+    if "parser_issue" in runs:
+        issues = (runs[runs["parser_issue"] != "OK"].groupby(["model", "identifier"])["parser_issue"]
+                  .agg(lambda x: "; ".join(f"{k} x{v}" for k, v in x.value_counts().items()))
+                  .rename("parser_issues"))
+        agg = agg.merge(issues, on=["model", "identifier"], how="left")
+        agg["parser_issues"] = agg["parser_issues"].fillna("")
     return agg
 
 
@@ -119,7 +144,7 @@ def main():
     a.out.mkdir(parents=True, exist_ok=True)
 
     runs = load_runs(a.results, a.tag)
-    cols = ["model", "identifier", "iteration", "score", "parse_ok"]
+    cols = ["model", "identifier", "iteration", "score", "parse_ok", "parser_issue"]
     allruns = runs[cols]
     if a.gpt:
         allruns = pd.concat([allruns, load_gpt(a.gpt)], ignore_index=True)
@@ -134,13 +159,15 @@ def main():
 
     # A. against the final human-verified grade
     out = []
-    for model, d in data.groupby("model"):
+    for model, dd in data.groupby("model"):
+      for subset, d in [("all answers", dd), ("unflagged only", dd[~dd["flag_parse_fail"]])]:
         scopes = [("all", "all", d)] + [(t, "all", g) for t, g in d.groupby("test")] + \
                  [(t, q, g) for (t, q), g in d.groupby(["test", "question"])]
         for test, q, g in scopes:
             for aggname in ["score_max", "score_median"]:
-                out.append({"reference": "score_TA (final)", "model": model, "aggregation": aggname[6:],
-                            "test": test, "question": q, **metrics(g[aggname], g["score_TA"])})
+                out.append({"reference": "score_TA (final)", "model": model, "subset": subset,
+                            "aggregation": aggname[6:], "test": test, "question": q,
+                            **metrics(g[aggname], g["score_TA"])})
     pd.DataFrame(out).round(3).to_csv(a.out / "rq1_metrics_vs_final.csv", index=False)
 
     # B. unanchored check against the two blind human graders (Bonus 3 Q2, manual condition)
@@ -168,6 +195,14 @@ def main():
         unparsed_runs=("n_runs", "sum"), parsed_runs=("n_parsed", "sum"),
         mean_sd_5runs=("score_sd", "mean"), share_all_runs_equal=("n_distinct", lambda s: np.mean(s == 1)))
     cons["unparsed_runs"] = cons["unparsed_runs"] - cons["parsed_runs"]
+    cons["flagged_answers"] = data.groupby("model")["flag_parse_fail"].sum()
+    cons["all_runs_failed"] = data.groupby("model")["all_runs_failed"].sum()
+    cons["mean_range_5runs"] = data.groupby("model")["score_range"].mean()
+
+    # overview of the original parser's problems, per model (every run counted)
+    iss = allruns.groupby(["model", "parser_issue"]).size().unstack(fill_value=0)
+    iss["runs_total"] = iss.sum(axis=1)
+    iss.to_csv(a.out / "rq1_parser_issues.csv")
     cons.round(3).to_csv(a.out / "rq1_consistency.csv")
 
     print(f"answers per model:\n{data.groupby('model').size()}")
@@ -175,6 +210,7 @@ def main():
     print(pd.read_csv(a.out / "rq1_metrics_vs_final.csv").query("test == 'all'").to_string(index=False))
     print(pd.read_csv(a.out / "rq1_metrics_blind_subset.csv").to_string(index=False))
     print(cons.round(3).to_string())
+    print(iss.to_string())
     print(f"\nWritten to {a.out}")
 
 
