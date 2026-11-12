@@ -1,0 +1,7 @@
+# Analysis scripts (rq1_agreement.py, parser_audit.py, build_review_workbook.py, render_math.py)
+numpy
+pandas
+openpyxl
+scikit-learn
+pylatexenc
+markdown
