@@ -94,6 +94,8 @@ def main():
     ap.add_argument("--title", required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--sample-per-band", type=int, default=50)
+    ap.add_argument("--double-share", type=float, default=0.0,
+                    help="share of the coding sample marked 'double' for a second coder (0 = single coder, decided 13 Nov 2026)")
     ap.add_argument("--seed", type=int, default=2026)
     a = ap.parse_args()
 
@@ -262,7 +264,7 @@ def main():
         "(Excel has no MEDIAN-IF without array formulas). Re-run the script if Runs changes.", "Claude")
     rv[f"{L['in_coding_sample']}1"].comment = Comment(
         "Pre-filled by the script: a seeded random sample per deviation band (1-2 and 3+), "
-        "'double' = also coded independently by the second coder (20%). Yellow columns are yours to fill.", "Claude")
+        "'double' = also coded independently by a second coder (only when --double-share > 0). Yellow columns are yours to fill.", "Claude")
 
     # ---- pre-fill the coding sample (max grade vs score_TA; computed in Python for the selection only)
     grades = pd.concat([pd.read_excel(a.grades, sheet_name=g)[["identifier", "score_TA"]]
@@ -276,7 +278,7 @@ def main():
     for lo, hi in [(1, 3), (3, 99)]:
         band = [i for i, d in dev.items() if lo <= d < hi]
         pick = list(rng.choice(band, size=min(a.sample_per_band, len(band)), replace=False)) if band else []
-        dbl = set(rng.choice(pick, size=int(round(0.2 * len(pick))), replace=False)) if pick else set()
+        dbl = set(rng.choice(pick, size=int(round(a.double_share * len(pick))), replace=False)) if pick and a.double_share > 0 else set()
         for i in pick:
             rv[f"{L['in_coding_sample']}{i}"] = "double" if i in dbl else "yes"
 
@@ -367,7 +369,7 @@ def main():
          "max rows for the replication (provisional grade, as in the original study) and the median rows as the robustness check. "
          "With one run per answer (pilot) max = median."),
         ("Step 3 - Filter the disagreements", "Review sheet: filter band_max on '1-2' and '3+'. in_coding_sample marks the seeded "
-         "random sample (up to 50 per band; 'double' = 20% coded by both of you). For a pilot all disagreements are small enough to code."),
+         "random sample (up to 50 per band; 'double' appears only if a second coder is used). For a pilot all disagreements are small enough to code."),
         ("Step 4 - Code each sampled answer", "Open the image, read the question, solution and grading key, then the model's "
          "explanation (full reasoning: Runs sheet / .jsonl). Choose ONE primary_code: the earliest stage where grading went wrong "
          "(Codebook sheet). Add a second code only if needed. Write a one-line note. If the model's grade is defensible, use REF."),
