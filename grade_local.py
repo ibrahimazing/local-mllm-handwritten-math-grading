@@ -80,6 +80,8 @@ def main():
     ap.add_argument("--timeout", type=float, default=1800)
     ap.add_argument("--thinking", choices=["default", "on", "off"], default="default")
     ap.add_argument("--system-prompt-file", type=Path, default=None)
+    ap.add_argument("--max-error-share", type=float, default=0.2,
+                    help="exit with code 3 if more than this share of requests fail (added 13 Nov 2026)")
     a = ap.parse_args()
 
     items, skipped = jobs_for(a.images, a.questions, a.limit)
@@ -116,6 +118,9 @@ def main():
             answer = THINK_RE.sub("", raw).strip()  # drop thinking if the server did not split it off
             score, flag = utils.extract_score_flag(answer)
             reasoning = getattr(msg, "reasoning_content", None) or getattr(msg, "reasoning", None)
+            if not reasoning:  # server did not split the reasoning off: keep the think block we removed
+                m = THINK_RE.match(raw)
+                reasoning = re.sub(r"^\s*(<think>|\[THINK\])|(</think>|\[/THINK\])\s*$", "", m.group(0)).strip() if m else None
             rec.update(output=answer, reasoning=reasoning,
                        score=score, flag=flag, parse_ok=score is not None,
                        score_decimal=decimal_score(answer),
@@ -140,6 +145,9 @@ def main():
     fh.close()
     print(json.dumps({"requests": n, "errors": errs, "wall_s": round(time.time() - t_start, 1),
                       "concurrency": a.concurrency}), flush=True)
+    if n and errs / n > a.max_error_share:  # fail the job, so that dependent jobs (afterok) do not start
+        print(f"ERROR: {errs}/{n} requests failed (> {a.max_error_share:.0%}); exiting with code 3", flush=True)
+        sys.exit(3)
 
 
 if __name__ == "__main__":
