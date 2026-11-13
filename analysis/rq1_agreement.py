@@ -94,6 +94,10 @@ def load_runs(results: Path, tag: str) -> pd.DataFrame:
     df = pd.DataFrame(rows)
     if df.empty:
         raise SystemExit(f"No results found under {results}/*/{tag}/")
+    # a request that failed and was later retried successfully (resumed run): keep the successful row only
+    df["_ok"] = df["error"].isna()
+    df = (df.sort_values("_ok").drop_duplicates(["model", "identifier", "iteration"], keep="last")
+            .drop(columns="_ok").reset_index(drop=True))
     # API errors count as failed runs (kept, not dropped), so they are flagged like parse failures
     err = df["error"].notna()
     df.loc[err, "score"] = np.nan
