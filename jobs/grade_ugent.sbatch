@@ -15,7 +15,9 @@
 #   MAXLEN (context length, default 32768), MAXTOK (max output tokens, default 16384),
 #   MAXSEQ (vLLM --max-num-seqs, default 64),
 #   TP (GPUs to split the model over; request the same number with --gpus, default 1),
-#   THINKING (on|off|default, default on), SYSPROMPT (path to a model's own system prompt file).
+#   THINKING (on|off|default, default on), SYSPROMPT (path to a model's own system prompt file),
+#   IMGROOT (folder holding the <TEST>_<LANG>_processed image folders, default $VSC_DATA/thesis/data),
+#   QDIR (folder with the question tables, default questions). Both are only changed by regrade_keyfix_ugent.sh.
 # Per-model settings are listed in ../MODELS.md.
 #SBATCH --job-name=grade
 #SBATCH --gpus=1
@@ -34,6 +36,7 @@ TP=${TP:-1}; THINKING=${THINKING:-on}; SYSPROMPT=${SYSPROMPT:-}
 # for Qwen3.5/3.8 on one GPU and stops the server at start-up (pilot of 11 Nov 2026). Must be >= CONC.
 MAXSEQ=${MAXSEQ:-64}
 T=$VSC_DATA/thesis
+IMGROOT=${IMGROOT:-$T/data}; QDIR=${QDIR:-questions}
 SIF=$VSC_SCRATCH/containers/vllm.sif
 MODEL_DIR=$VSC_SCRATCH/models/$MODEL
 OUT=$T/results/$MODEL/$TAG
@@ -58,7 +61,7 @@ cat > "$OUT/run_settings_${SLURM_JOB_ID}.txt" <<EOT
 job_id=$SLURM_JOB_ID node=$(hostname) cluster=${SLURM_CLUSTER_NAME:-} partition=$SLURM_JOB_PARTITION site=ugent
 gpus=$(nvidia-smi --query-gpu=name --format=csv,noheader | paste -sd, -)
 model=$MODEL tp=$TP thinking=$THINKING sysprompt=$SYSPROMPT
-maxlen=$MAXLEN maxtok=$MAXTOK conc=$CONC iter=$ITER limit=$LIMIT sets="$SETS"
+maxlen=$MAXLEN maxtok=$MAXTOK conc=$CONC iter=$ITER limit=$LIMIT sets="$SETS" imgroot=$IMGROOT qdir=$QDIR
 vllm_args=$VLLM_ARGS maxseq=$MAXSEQ
 container=$(readlink -f $SIF) $(cat $(readlink -f $SIF).version.txt 2>/dev/null)
 model_revision=$(cat $MODEL_DIR/MODEL_REVISION.json 2>/dev/null | tr -d '\n ')
@@ -83,8 +86,8 @@ for S in $SETS; do
   stamp "start_${TEST}_${LNG}"
   python grade_local.py --test "$TEST" --lang "$LNG" --model "$MODEL" \
     --base-url "http://127.0.0.1:$PORT/v1" \
-    --images "$T/data/${TEST}_${LNG}_processed" \
-    --questions "questions/${TEST}_${LNG}_QUESTIONS.xlsx" \
+    --images "$IMGROOT/${TEST}_${LNG}_processed" \
+    --questions "$QDIR/${TEST}_${LNG}_QUESTIONS.xlsx" \
     --out "$OUT/${TEST}_${LNG}.jsonl" \
     --iterations "$ITER" --concurrency "$CONC" --max-tokens "$MAXTOK" ${LIMIT:+--limit $LIMIT} \
     --thinking "$THINKING" ${SYSPROMPT:+--system-prompt-file "$SYSPROMPT"}
