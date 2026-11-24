@@ -103,6 +103,8 @@ def main():
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--model", required=True, help="model name as in coding_sample.csv")
     ap.add_argument("--sample-csv", type=Path, required=True)
+    ap.add_argument("--viewer-all", action="store_true", help="HTML viewer with all answers (default: coding sample only)")
+    ap.add_argument("--viewer-only", action="store_true", help="only (re)write the HTML viewer; do not overwrite the workbook")
     ap.add_argument("--proposals", type=Path, default=None, help="JSONL with Claude's proposed codes")
     a = ap.parse_args()
 
@@ -440,10 +442,12 @@ def main():
     guide.column_dimensions["A"].width = 32
     guide.column_dimensions["B"].width = 110
 
-    wb.save(a.out)
+    if not a.viewer_only:
+        wb.save(a.out)
     sample = {rows[i - 2]: rv[f"{L['in_coding_sample']}{i}"].value for i in range(2, n + 1)}
-    write_viewer(a, ids, by_id, grades, keyraw, sample)
-    print(f"{a.out}: {len(ids)} answers, {len(runs)} runs; viewer {a.out.stem}_VIEW.html")
+    vids = ids if a.viewer_all else [i for i in ids if sample.get(i)]  # sample-only keeps the page light (24 Nov 2026)
+    write_viewer(a, vids, by_id, grades, keyraw, sample)
+    print(f"{a.out}: {len(ids)} answers, {len(runs)} runs; viewer {a.out.stem}_VIEW.html ({len(vids)} answers)")
 
 
 def write_viewer(a, ids, by_id, grades, keyraw, sample):
@@ -452,8 +456,9 @@ def write_viewer(a, ids, by_id, grades, keyraw, sample):
     for ident in ids:
         p = parse_id(ident)
         rr = by_id[ident]
-        sc = [r["score"] for r in rr if r.get("score") is not None]
-        best = max((r for r in rr if r.get("score") is not None), key=lambda r: r["score"], default=rr[0])
+        ok = [r for r in rr if r.get("score") is not None and 0 <= r["score"] <= 10]  # 12/10 runs unreadable
+        sc = [r["score"] for r in ok]
+        best = max(ok, key=lambda r: r["score"], default=rr[0])
         ta = grades.get(ident)
         ta = None if ta is None or pd.isna(ta) else float(ta)
         mx = max(sc) if sc else None
