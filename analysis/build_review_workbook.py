@@ -18,11 +18,16 @@ How the pipeline picks the key row (utils.build_bonus_test_dictionary, config.QU
   identifier = <random_key>_<version>_<group>_QUESTION<n>_<TEST>_<LANG>
   Question 1 -> row (group, "N");  Question 2 -> row (group, version A or B).
 
+Full runs (updated 24 Nov 2026): the coding sample is read from coding_sample.csv (draw_coding_sample.py:
+nested, stratified by score_TA band, 100 codings per model) and Claude's proposed codes from a JSONL file
+(one line per identifier x model). Proposed codes are shown next to empty, yellow verification columns.
+Runs parsed outside 0-10 (two runs parsed as 12/10) are unreadable: left out of max/median and flagged.
+
 Usage:
   python build_review_workbook.py --runs <jsonl> [<jsonl> ...] --grades "Grades Bonus 1-3.xlsx" \
       --key "Bonus Tests 2025-2026_correction Key and Grading Key copy.xlsx" \
-      --images-rel "../../03. Data/Bonus 1-3" --title "Pilot litleo Qwen3.8-27B" --out review.xlsx \
-      [--sample-per-band 50 --seed 2026]
+      --images-rel "../../../03. Data/Bonus 1-3" --title "Full run litleo Qwen 3.8-27B" --out review.xlsx \
+      --model "Qwen 3.8-27B" --sample-csv coding_sample.csv [--proposals proposed_codes.jsonl]
 --images-rel is the path from the workbook's folder to the folder holding <TEST>_<LANG>_processed/.
 """
 import argparse
@@ -46,21 +51,24 @@ import html as H  # noqa: E402
 
 TESTS = {"FIRST_BONUS_TEST": ("Test 1", "Bonus 1"), "SECOND_BONUS_TEST": ("Test 2", "Bonus 2"),
          "THIRD_BONUS_TEST": ("Test 3", "Bonus 3")}
-CODES = [  # code, stage, definition (codebook agreed by the authors, 12 Nov 2026)
-    ("VIS", "1 Visual perception", "Handwriting, symbols or numbers misread from the image"),
-    ("SPAT", "2 Spatial interpretation", "Layout misread: wrong order of steps, crossed-out work counted, parts linked wrongly"),
-    ("CAL", "3 Mathematical processing", "Model makes an arithmetic or algebra error when checking the work"),
-    ("REAS", "3 Mathematical processing", "Faulty logical reasoning about whether a step follows"),
-    ("KNOW", "3 Mathematical processing", "Wrong mathematical fact or rule applied"),
-    ("MIS", "3 Mathematical processing", "Misunderstands what the question asks"),
-    ("CTX", "3 Mathematical processing", "Ignores or misuses the question context, solution or given information. Or loses track of earlier steps"),
-    ("RUB-IT", "4 Rubric application", "Scores something that was not part of the criteria"),
-    ("RUB-IR", "4 Rubric application", "Scores correctly and according to the criteria but assigned score is incorrect"),
-    ("RUB-UG", "4 Rubric application", "Unclear scoring reasons"),
-    ("RUB-MG", "4 Rubric application", "Missing a score entirely"),
-    ("FMT", "5 Output format", "No parsable score, or the score line is misread by the parser"),
-    ("REF", "Not a model failure", "Reference disagreement: the model's grade is defensible on inspection"),
-    ("UNCLEAR", "Not a model failure", "Cannot be determined from image, explanation and reasoning"),
+CODES = [  # code, stage, definition (final codebook, Methodology Appendix A Table 2; agreed 14 Nov 2026)
+    ("VIS", "1 Perception", "Handwriting, symbols, numbers, or words misread or missed from the image"),
+    ("HAL", "1 Perception", "Hallucinated and reported content that did not exist in the image"),
+    ("SPT", "2 Layout", "Misinterpreted the order of steps, fraction/exponent structure, crossed-out vs valid content"),
+    ("CAL", "3 Math Judgment", "Arithmetic or algebra error while assessing the student's work"),
+    ("KNW", "3 Math Judgment", "Wrong mathematical fact, rule, or definition applied"),
+    ("REA", "3 Math Judgment", "Wrong judgement of whether a step follows (rejects valid reasoning or accepts invalid reasoning)"),
+    ("TASK", "3 Math Judgment", "Misinterprets what the question asks"),
+    ("CTX", "3 Math Judgment", "Ignores or contradicts given information, the reference solution, or its own earlier reading"),
+    ("RUB-EXT", "4 Rubric", "Credits or deducts on a criterion not in the key"),
+    ("RUB-OMIT", "4 Rubric", "Skips a criterion or sub-part"),
+    ("RUB-ALT", "4 Rubric", "Penalises a mathematically sound alternative method opted by the student"),
+    ("RUB-PRP", "4 Rubric", "Correct assessment, disproportionate deduction or credit"),
+    ("RUB-SUM", "4 Rubric", "Total score different from the individual scores given to each criteria"),
+    ("OUT", "5 Output", "Output instructions not followed (no score line, several scores, leftover thinking text)"),
+    ("REF-KEY", "Not model", "Model's grade defensible because the key is underspecified or ambiguous"),
+    ("REF-PMT", "Not model", "Model's grade defensible under the prompt's instructions: the prompt is underspecified or ambiguous, or requires credit only for explicitly written steps"),
+    ("UNC", "Not model", "Cause cannot be determined from the image, the explanation and the reasoning"),
 ]
 F = Font(name="Arial", size=10)
 FB = Font(name="Arial", size=10, bold=True)
@@ -93,10 +101,9 @@ def main():
     ap.add_argument("--images-rel", required=True)
     ap.add_argument("--title", required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--sample-per-band", type=int, default=50)
-    ap.add_argument("--double-share", type=float, default=0.0,
-                    help="share of the coding sample marked 'double' for a second coder (0 = single coder, decided 13 Nov 2026)")
-    ap.add_argument("--seed", type=int, default=2026)
+    ap.add_argument("--model", required=True, help="model name as in coding_sample.csv")
+    ap.add_argument("--sample-csv", type=Path, required=True)
+    ap.add_argument("--proposals", type=Path, default=None, help="JSONL with Claude's proposed codes")
     a = ap.parse_args()
 
     runs = [json.loads(l) for f in a.runs for l in open(f, encoding="utf-8")]
@@ -105,9 +112,14 @@ def main():
             r["score"], r["parse_ok"] = None, False
         code, label, read, final = classify(r.get("output"), r.get("score"), r.get("finish_reason"))
         r["parser_issue"] = "API_ERROR" if r.get("error") else code
+        if r.get("score") is not None and not (0 <= r["score"] <= 10):  # parsed as e.g. 12/10: unreadable
+            r["score_parsed_raw"], r["score"], r["parse_ok"] = r["score"], None, False
+            r["parser_issue"] = "PARSED_OUTSIDE_0_10"
         r["parser_read"], r["stated_final"] = read, final
     ids = sorted({r["identifier"] for r in runs})
-    by_id = {i: [r for r in runs if r["identifier"] == i] for i in ids}
+    by_id = {}
+    for r in runs:
+        by_id.setdefault(r["identifier"], []).append(r)
 
     wb = Workbook()
     guide = wb.active
@@ -168,7 +180,7 @@ def main():
     for r in sorted(runs, key=lambda r: (r["identifier"], r.get("iteration", 1))):
         rs.append([r["identifier"], r.get("iteration", 1), r.get("score"), r.get("score_decimal"),
                    bool(r.get("parse_ok")), r.get("finish_reason"), r["parser_issue"],
-                   LABELS.get(r["parser_issue"], "API error"), r["parser_read"], r["stated_final"],
+                   {**LABELS, "PARSED_OUTSIDE_0_10": "Parser read a score outside 0-10; run treated as unreadable"}.get(r["parser_issue"], "API error"), r["parser_read"], r["stated_final"],
                    r.get("latency_s"), r.get("prompt_tokens"), r.get("completion_tokens"),
                    to_readable(r.get("output") or "")[:LIM]])
     style_header(rs)
@@ -182,12 +194,14 @@ def main():
     cols = ["identifier", "open image", "rendered view", "test", "question", "version", "group", "key_id",
             "score_TA (human-verified)", "model_max", "model_median", "model_min", "n_runs", "n_parsed",
             "flag_parse_fail", "diff_max (model-TA)", "abs_diff_max", "band_max", "diff_median", "abs_diff_median",
-            "parser_issues (all runs)", "in_coding_sample", "primary_code", "subcode / second code",
-            "code_coder2 (double coding)", "coding_notes", "question_text", "solution", "grading_key",
+            "parser_issues (all runs)", "in_coding_sample", "TA_band", "verifier", "INST (median=TA, max≠TA)",
+            "proposed_primary (Claude)", "proposed_secondary (Claude)", "proposal_confidence", "proposal_justification",
+            "student_work (as read by Claude)", "reference_doubt", "verified_primary", "verified_secondary",
+            "verification (confirm/replace)", "coding_notes", "question_text", "solution", "grading_key",
             "model explanation (run with the max grade)", "valid_max", "m_max_num", "valid_med", "m_med_num", "h_num"]
     rv.append(cols)
     L = {c: get_column_letter(i + 1) for i, c in enumerate(cols)}
-    rng = np.random.default_rng(a.seed)
+    # (sample is read from --sample-csv; no random draw here)
     rows = []
     for i, ident in enumerate(ids, start=2):
         p = parse_id(ident)
@@ -214,7 +228,7 @@ def main():
             f'=IF(OR({A("model_median")}="",{A("score_TA (human-verified)")}=""),"",{A("model_median")}-{A("score_TA (human-verified)")})',
             f'=IF({A("diff_median")}="","",ABS({A("diff_median")}))',
             "; ".join(f"{k} x{v}" for k, v in issues.items()),
-            None, None, None, None, None,
+            None, None, None, None, None, None, None, None, None, None, None, None, None, None,
             f'=IFERROR(INDEX(Key!$E$2:$E${nk},MATCH({A("key_id")},Key!$A$2:$A${nk},0)),"key row not found")',
             f'=IFERROR(INDEX(Key!$F$2:$F${nk},MATCH({A("key_id")},Key!$A$2:$A${nk},0)),"")',
             f'=IFERROR(INDEX(Key!$G$2:$G${nk},MATCH({A("key_id")},Key!$A$2:$A${nk},0)),"")',
@@ -232,8 +246,10 @@ def main():
     n = rv.max_row
     style_header(rv)
     widths = {"identifier": 40, "open image": 11, "rendered view": 11, "test": 17, "question": 8, "version": 7, "group": 6, "key_id": 24,
-              "parser_issues (all runs)": 26, "primary_code": 11, "subcode / second code": 11,
-              "code_coder2 (double coding)": 11, "coding_notes": 40, "question_text": 34, "solution": 50,
+              "parser_issues (all runs)": 26, "proposed_primary (Claude)": 11, "proposed_secondary (Claude)": 11,
+              "proposal_justification": 50, "student_work (as read by Claude)": 34, "reference_doubt": 18,
+              "verified_primary": 11, "verified_secondary": 11, "verification (confirm/replace)": 12, "coding_notes": 40,
+              "TA_band": 10, "verifier": 9, "INST (median=TA, max≠TA)": 9, "proposal_confidence": 9, "question_text": 34, "solution": 50,
               "grading_key": 50, "model explanation (run with the max grade)": 60, "in_coding_sample": 9}
     for c in cols:
         rv.column_dimensions[L[c]].width = widths.get(c, 9)
@@ -243,9 +259,9 @@ def main():
                 c.font = F
             c.alignment = Alignment(vertical="top", wrap_text=c.column_letter in
                                     (L["question_text"], L["solution"], L["grading_key"],
-                                     L["model explanation (run with the max grade)"], L["coding_notes"]))
-    for c in ["in_coding_sample", "primary_code", "subcode / second code", "code_coder2 (double coding)",
-              "coding_notes"]:
+                                     L["model explanation (run with the max grade)"], L["coding_notes"],
+                                     L["proposal_justification"], L["student_work (as read by Claude)"], L["reference_doubt"]))
+    for c in ["verified_primary", "verified_secondary", "verification (confirm/replace)", "coding_notes"]:
         for i in range(2, n + 1):
             rv[f"{L[c]}{i}"].fill = INPUT
     for c in ["valid_max", "m_max_num", "valid_med", "m_med_num", "h_num"]:
@@ -254,36 +270,59 @@ def main():
     rv.auto_filter.ref = f"A1:{L['model explanation (run with the max grade)']}{n}"
     dv = DataValidation(type="list", formula1=f"=Codebook!$A$2:$A${ncb}", allow_blank=True)
     rv.add_data_validation(dv)
-    for c in ["primary_code", "subcode / second code", "code_coder2 (double coding)"]:
+    for c in ["verified_primary", "verified_secondary"]:
         dv.add(f"{L[c]}2:{L[c]}{n}")
-    dvs = DataValidation(type="list", formula1='"yes,double"', allow_blank=True)
+    dvs = DataValidation(type="list", formula1='"confirm,replace"', allow_blank=True)
     rv.add_data_validation(dvs)
-    dvs.add(f"{L['in_coding_sample']}2:{L['in_coding_sample']}{n}")
+    dvs.add(f"{L['verification (confirm/replace)']}2:{L['verification (confirm/replace)']}{n}")
     rv[f"{L['model_median']}1"].comment = Comment(
         "Median of the parsed runs, computed by build_review_workbook.py from the Runs sheet "
         "(Excel has no MEDIAN-IF without array formulas). Re-run the script if Runs changes.", "Claude")
     rv[f"{L['in_coding_sample']}1"].comment = Comment(
-        "Pre-filled by the script: a seeded random sample per deviation band (1-2 and 3+), "
-        "'double' = also coded independently by a second coder (only when --double-share > 0). Yellow columns are yours to fill.", "Claude")
+        "From coding_sample.csv (draw_coding_sample.py): nested sample stratified by score_TA band, drawn from the "
+        "417 answers that all three models graded differently from score_TA. Yellow columns are yours to fill.", "Claude")
 
-    # ---- pre-fill the coding sample (max grade vs score_TA; computed in Python for the selection only)
+    # ---- coding sample (nested, from draw_coding_sample.py) and Claude's proposed codes
     grades = pd.concat([pd.read_excel(a.grades, sheet_name=g)[["identifier", "score_TA"]]
                         for _, g in TESTS.values()]).set_index("identifier")["score_TA"]
-    dev = {}
+    smp = pd.read_csv(a.sample_csv)
+    smp = smp[smp.model == a.model].set_index("identifier")
+    props = {}
+    if a.proposals and a.proposals.exists():
+        for line in open(a.proposals, encoding="utf-8"):
+            if line.strip():
+                p_ = json.loads(line)
+                if p_["model"] == a.model:
+                    props[p_["identifier"]] = p_
     for i, ident in enumerate(rows, start=2):
-        sc = [r["score"] for r in by_id[ident] if r.get("score") is not None]
+        if ident not in smp.index:
+            continue
+        sc = [r["score"] for r in by_id[ident] if r.get("score") is not None and 0 <= r["score"] <= 10]  # 12/10 runs are unreadable
         ta = grades.get(ident)
-        if sc and ta is not None and not pd.isna(ta):
-            dev[i] = abs(max(sc) - ta)
-    for lo, hi in [(1, 3), (3, 99)]:
-        band = [i for i, d in dev.items() if lo <= d < hi]
-        pick = list(rng.choice(band, size=min(a.sample_per_band, len(band)), replace=False)) if band else []
-        dbl = set(rng.choice(pick, size=int(round(a.double_share * len(pick))), replace=False)) if pick and a.double_share > 0 else set()
-        for i in pick:
-            rv[f"{L['in_coding_sample']}{i}"] = "double" if i in dbl else "yes"
+        inst = "INST" if sc and float(np.median(sc)) == ta and max(sc) != ta else ""
+        vals = {"in_coding_sample": "yes", "TA_band": smp.at[ident, "band"], "verifier": smp.at[ident, "verifier"],
+                "INST (median=TA, max≠TA)": inst}
+        p_ = props.get(ident)
+        if p_:
+            vals.update({"proposed_primary (Claude)": p_.get("primary_code"),
+                         "proposed_secondary (Claude)": p_.get("secondary_code") or None,
+                         "proposal_confidence": p_.get("confidence"),
+                         "proposal_justification": (p_.get("justification") or "") +
+                         (f"  Evidence: {p_['evidence']}" if p_.get("evidence") else ""),
+                         "student_work (as read by Claude)": p_.get("student_work"),
+                         "reference_doubt": p_.get("reference_doubt")})
+        for c, v in vals.items():
+            rv[f"{L[c]}{i}"] = v
+            if isinstance(v, str) and v.startswith("="):  # free text starting with '=' must stay text, not a formula
+                rv[f"{L[c]}{i}"].data_type = "s"
+    missing = sorted(set(smp.index) - set(rows))
+    if missing:
+        raise SystemExit(f"sample identifiers not in the runs: {missing[:5]}")
+    if a.proposals and len(props) != len(smp):
+        print(f"WARNING: {len(props)} proposals for {len(smp)} sampled answers")
 
     # ---- Agreement (live formulas)
-    ag.append(["Scope", "Grade", "n", "Exact", "Within 1", "MAE", "RMSE", "Mean diff (model-TA)",
+    ag.append(["Scope", "Grade", "n", "Exact", "Within 1", "MAE", "RMSE", "MSD (model-TA)",
                "Share |diff|>=3", "QWK"])
     R = lambda c: f"Review!${L[c]}$2:${L[c]}${n}"  # noqa: E731
     scopes = [("All answers", None, None)]
@@ -320,17 +359,20 @@ def main():
     ag.append(["Answers without any parsed run", f'=COUNTIF({R("n_parsed")},0)'])
     ag.append(["Answers without a human grade (check identifiers)", f'=COUNTBLANK({R("score_TA (human-verified)")})'])
     ag.append(["Runs in total", f"=COUNTA(Runs!$A$2:$A${nr})"])
-    for code in list(LABELS) + ["API_ERROR"]:
+    for code in list(LABELS) + ["PARSED_OUTSIDE_0_10", "API_ERROR"]:
         ag.append([f"  runs with parser issue {code}", f'=COUNTIF(Runs!$G$2:$G${nr},"{code}")',
                    LABELS.get(code, "API error")])
     ag.append([])
     ag.append(["Coding sample", None])
-    ag.append(["  in sample (yes + double)", f'=COUNTIF({R("in_coding_sample")},"yes")+COUNTIF({R("in_coding_sample")},"double")'])
-    ag.append(["  double-coded", f'=COUNTIF({R("in_coding_sample")},"double")'])
-    ag.append(["  coded so far", f'=SUMPRODUCT(({R("in_coding_sample")}<>"")*({R("primary_code")}<>""))'])
-    ag.append(["  primary code counts:", None])
+    ag.append(["  in sample", f'=COUNTIF({R("in_coding_sample")},"yes")'])
+    ag.append(["  INST flag (median = TA, max differs)", f'=COUNTIF({R("INST (median=TA, max≠TA)")},"INST")'])
+    ag.append(["  verified so far", f'=SUMPRODUCT(({R("in_coding_sample")}="yes")*({R("verified_primary")}<>""))'])
+    ag.append(["  proposals confirmed", f'=COUNTIF({R("verification (confirm/replace)")},"confirm")'])
+    ag.append(["  proposals replaced", f'=COUNTIF({R("verification (confirm/replace)")},"replace")'])
+    ag.append(["  primary code counts (proposed | verified):", None])
     for code, _, _ in CODES:
-        ag.append([f"    {code}", f'=COUNTIF({R("primary_code")},"{code}")'])
+        ag.append([f"    {code}", f'=COUNTIF({R("proposed_primary (Claude)")},"{code}")',
+                   f'=COUNTIF({R("verified_primary")},"{code}")'])
     ag.append([])
     ag.append(["Notes", "QWK here = 1 - sum((m-h)^2) / (sum m^2 + sum h^2 - 2 sum m sum h / n), identical to "
                "quadratic weighted kappa on the equally spaced 0-10 scale. Confidence intervals (bootstrap) "
@@ -368,13 +410,17 @@ def main():
         ("Step 2 - Read the agreement figures", "Agreement sheet: all statistics recalculate from the Review sheet. Use the "
          "max rows for the replication (provisional grade, as in the original study) and the median rows as the robustness check. "
          "With one run per answer (pilot) max = median."),
-        ("Step 3 - Filter the disagreements", "Review sheet: filter band_max on '1-2' and '3+'. in_coding_sample marks the seeded "
-         "random sample (up to 50 per band; 'double' appears only if a second coder is used). For a pilot all disagreements are small enough to code."),
-        ("Step 4 - Code each sampled answer", "Open the image, read the question, solution and grading key, then the model's "
-         "explanation (full reasoning: Runs sheet / .jsonl). Choose ONE primary_code: the earliest stage where grading went wrong "
-         "(Codebook sheet). Add a second code only if needed. Write a one-line note. If the model's grade is defensible, use REF."),
-        ("Step 5 - Double coding", "For rows marked 'double', the second coder fills code_coder2 without looking at primary_code. "
-         "Cohen's kappa between the two columns is computed by the analysis script (or ask Claude)."),
+        ("Step 3 - Find your coding rows", "Review sheet: filter in_coding_sample = yes and verifier = your name "
+         "(150 codings each, split by answer so all models of one answer go to the same person). The sample is nested and "
+         "stratified by TA_band (Methodology, 'Unit and sampling frame'); the same answers appear in the other models' workbooks."),
+        ("Step 4 - Verify Claude's proposal", "Open the image ('open image' or 'rendered view'), read question, key and the model's "
+         "explanation (full reasoning: rendered view or Runs sheet). Read proposed_primary/secondary and the justification. "
+         "If you agree: copy the codes into verified_primary/secondary and choose 'confirm'. If not: pick your own code from the "
+         "dropdown, choose 'replace' and write one line in coding_notes. Primary code = earliest pipeline stage whose error "
+         "would remove the disagreement; decide REF-KEY/REF-PMT before any model-failure code; UNC only if nothing else fits."),
+        ("Step 5 - INST and reference doubts", "INST is computed (median of the five runs equals score_TA, the maximum does not); "
+         "the max run is still coded by stage. reference_doubt = 'yes' means Claude thinks score_TA itself may be off: check "
+         "these with extra care and mention them in coding_notes."),
         ("Step 6 - Parser issues", "parser_issues lists what the original parser did wrong in any run of the answer "
          "(Runs sheet has one row per run, with the text the parser read). These feed the FMT code and the parser-limitations overview."),
         ("Step 7 - Report", "Agreement sheet gives the RQ1 point estimates; QWK confidence intervals and the comparison with "
