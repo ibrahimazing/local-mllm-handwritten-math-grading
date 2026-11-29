@@ -17,7 +17,7 @@ NAMES = {'Gemma': 'Gemma 4 31B', 'Magistral': 'Magistral Small 1.2', 'Qwen': 'Qw
 STAGE = {'VIS': '1 Perception', 'HAL': '1 Perception', 'SPT': '2 Layout',
          'CAL': '3 Math judgment', 'KNW': '3 Math judgment', 'REA': '3 Math judgment',
          'TASK': '3 Math judgment', 'CTX': '3 Math judgment',
-         'RUB-EXT': '4 Rubric', 'RUB-OMIT': '4 Rubric', 'RUB-ALT': '4 Rubric',
+         'RUB-EXT': '4 Rubric', 'RUB-OMIT': '4 Rubric',
          'RUB-PRP': '4 Rubric', 'RUB-SUM': '4 Rubric', 'OUT': '5 Output',
          'REF-KEY': 'Not model', 'REF-PMT': 'Not model', 'UNC': 'Not model'}
 ORDER = ['Qwen 3.8-27B', 'Gemma 4 31B', 'Magistral Small 1.2']
