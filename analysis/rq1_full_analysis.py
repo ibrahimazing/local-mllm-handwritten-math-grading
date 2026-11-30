@@ -106,8 +106,13 @@ def reference():
 
 
 def main():
-    runs = load_runs()
+    runs_all = load_runs()
     ta, gpt = reference()
+    # The 31 answers of Bonus 2, Question 2, group 4, version B are excluded from all agreement analyses
+    # (typographical error in the question text). Grading time uses the complete runs (runs_all).
+    runs = runs_all[~runs_all.identifier.map(KEY_TYPO)].copy()
+    ta = ta[~ta.identifier.map(KEY_TYPO)].copy()
+    gpt = gpt[~gpt.identifier.map(KEY_TYPO)].copy()
     agg = runs.groupby(["system", "identifier"]).agg(
         test=("test", "first"), n_runs=("iteration", "size"), n_readable=("readable", "sum"),
         g_max=("score_r", "max"), g_median=("score_r", "median"), g_min=("score_r", "min"),
@@ -120,7 +125,7 @@ def main():
                                               n_readable=np.nan, flag_unreadable=False)
     items = pd.concat([agg, g.drop(columns="gpt")], ignore_index=True)
     assert items.score_TA.notna().all()
-    assert items.groupby("system").size().eq(1656).all(), items.groupby("system").size()
+    assert items.groupby("system").size().eq(1625).all(), items.groupby("system").size()
     items["key_typo"] = items.identifier.map(KEY_TYPO)
     items.to_csv(OUT / "items_all_systems.csv", index=False)
 
@@ -215,7 +220,7 @@ def main():
     # ---- grading time (RQ3, local models; one request = one run)
     tim = []
     for s in MODELS:
-        rr = runs[runs.system == s].copy()
+        rr = runs_all[runs_all.system == s].copy()
         rr["st"], rr["en"] = pd.to_datetime(rr.start_utc, format="ISO8601"), pd.to_datetime(rr.end_utc, format="ISO8601")
         for t, tn in list(TESTS.items()) + [("ALL", "All tests")]:
             x = rr if t == "ALL" else rr[rr.test == t]

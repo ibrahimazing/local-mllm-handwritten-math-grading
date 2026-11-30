@@ -1,6 +1,7 @@
 """Paired comparison of the local models (RQ1): bootstrap on QWK and exact agreement, McNemar-type sign test.
 Usage: python pairwise_local_models.py <path to items_all_systems.csv>
-Reads the per-answer table written by rq1_full_analysis.py (provisional grade = maximum of five runs).
+Reads the per-answer table written by rq1_full_analysis.py (provisional grade = maximum of five runs;
+1,625 answers, the 31 answers with a typo in the question text are excluded there).
 Seed 2026, 2,000 resamples of answers (same as the primary analysis).
 """
 import sys
@@ -12,7 +13,6 @@ P = {k: g.set_index('identifier') for k, g in d.groupby('system')}
 ids = P['Gemma 4 31B'].index
 TA = P['Gemma 4 31B'].loc[ids, 'score_TA'].values
 g = {k: P[k].loc[ids, 'g_max'].values for k in ['Gemma 4 31B', 'Qwen 3.8-27B', 'Magistral Small 1.2']}
-typo = P['Gemma 4 31B'].loc[ids, 'key_typo'].values.astype(bool)
 
 def qwk(a, b, K=11):
     a = a.astype(int); b = b.astype(int)
@@ -41,8 +41,5 @@ paired('Gemma 4 31B', 'Qwen 3.8-27B', 'Gemma - Qwen')
 paired('Gemma 4 31B', 'Magistral Small 1.2', 'Gemma - Magistral')
 paired('Qwen 3.8-27B', 'Magistral Small 1.2', 'Qwen - Magistral')
 G, Q, M = (g[k] for k in ['Gemma 4 31B', 'Qwen 3.8-27B', 'Magistral Small 1.2'])
-print('Excluding the 31 key-typo answers (descriptive):')
-for k in g:
-    print(f"  {k}: exact {np.mean(g[k][~typo] == TA[~typo]):.3f}, QWK {qwk(TA[~typo], g[k][~typo]):.3f}")
 print('Answers where at least one local model equals the human-verified grade:', round(float(((G == TA) | (Q == TA) | (M == TA)).mean()), 3))
-print('Answers wrong for all three:', int(((G != TA) & (Q != TA) & (M != TA)).sum()), '| excluding key-typo answers:', int(((G != TA) & (Q != TA) & (M != TA) & ~typo).sum()))
+print('Answers wrong for all three:', int(((G != TA) & (Q != TA) & (M != TA)).sum()))
