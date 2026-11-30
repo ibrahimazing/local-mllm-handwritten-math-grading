@@ -205,7 +205,8 @@ def main():
     gpt_sheet_match = float((bl.score_GPT == bl["GPT-5.1"]).mean())
     blind = [{"comparison": "Grader 1 vs grader 2", "system": "Human", "reference": "Grader 2", **basic(bl.grader_1, bl.grader_2)}]
     for s in SYSTEMS + ["score_TA"]:
-        for ref in ["grader_1", "grader_2", "grader_mean"]:
+        # score_TA as reference on the same 60 answers: compares each system's lead under the anchored vs blind reference
+        for ref in ["grader_1", "grader_2", "grader_mean"] + (["score_TA"] if s != "score_TA" else []):
             blind.append({"comparison": f"{s} vs {ref}", "system": s, "reference": ref, **basic(bl[s], bl[ref])})
     blind = pd.DataFrame(blind)
     blind["gpt_sheet_equals_gpt_file_share"] = gpt_sheet_match
