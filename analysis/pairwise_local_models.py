@@ -1,4 +1,4 @@
-"""Paired comparison of the local models (RQ1): bootstrap on QWK and exact agreement, McNemar-type sign test.
+"""Paired comparison of the local models (RQ1): bootstrap on QWK and exact agreement, exact McNemar test (binomial test on the discordant pairs, p = .5, two-sided).
 Usage: python pairwise_local_models.py <path to items_all_systems.csv>
 Reads the per-answer table written by rq1_full_analysis.py (provisional grade = maximum of five runs;
 1,625 answers, the 31 answers with a typo in the question text are excluded there).
@@ -21,7 +21,7 @@ def qwk(a, b, K=11):
     W = ((np.arange(K)[:, None] - np.arange(K)[None, :]) ** 2) / (K - 1) ** 2
     return 1 - (W * O).sum() / (W * E).sum()
 
-def sign_test(b, c):
+def exact_mcnemar(b, c):
     n = b + c
     return min(1.0, 2 * sum(comb(n, i) for i in range(0, min(b, c) + 1)) / 2 ** n)
 
@@ -35,7 +35,7 @@ def paired(a, b, label):
     q = np.percentile(dq, [2.5, 97.5]); e = np.percentile(de, [2.5, 97.5])
     print(f"{label}: dQWK {qwk(TA, g[a]) - qwk(TA, g[b]):+.3f} [{q[0]:+.3f}, {q[1]:+.3f}]; "
           f"dExact {np.mean(g[a] == TA) - np.mean(g[b] == TA):+.3f} [{e[0]:+.3f}, {e[1]:+.3f}]; "
-          f"discordant {wa}/{wb}, sign test p = {sign_test(wa, wb):.2g}")
+          f"discordant {wa}/{wb}, exact McNemar p = {exact_mcnemar(wa, wb):.2g}")
 
 paired('Gemma 4 31B', 'Qwen 3.8-27B', 'Gemma - Qwen')
 paired('Gemma 4 31B', 'Magistral Small 1.2', 'Gemma - Magistral')
