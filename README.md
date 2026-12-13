@@ -1,16 +1,16 @@
 # Local multimodal models for grading handwritten mathematics
 
 Code for the master's thesis *Benchmarking Locally Deployable Multimodal Large Language Models (MLLMs) for Grading
-Handwritten Mathematics: Accuracy, Grading Time, and Failure Analysis* (MSc in Management, Vrije Universiteit Brussel,
+Handwritten Mathematics: Accuracy, Model Grading Time, and Model Failure Analysis* (MSc in Management, Vrije Universiteit Brussel,
 academic year 2026-2027).
 
-Authors: Ibrahim Ahmed and Ali Al Ramahi. Supervisor: Prof. Arne Vanhoyweghen.
+Author: Ibrahim Ahmed. Supervisor: Prof. Arne Vanhoyweghen.
 
 ## What this is
 
 The thesis replicates the grading pipeline of Vanhoyweghen et al. (2026), "GPT-5.1 Performing Human-Aligned Grading
 in Handwritten Math Tests" (arXiv:2603.13083), with open-weight models that run on university hardware instead of
-GPT-5.1. This repository holds only what we added to that pipeline:
+GPT-5.1. This repository holds only what this thesis added to that pipeline:
 
 - a runner that sends the same prompt and answer image to a locally served model;
 - cluster job scripts that serve one model with vLLM and grade the tests;
@@ -87,7 +87,7 @@ cluster.
 ## Use of AI assistance
 
 The scripts in this repository were written with the help of an AI assistant (Claude, Anthropic) and were reviewed
-and run by the authors. The use is documented in the FAIR statement in the thesis appendix.
+and run by the author. The use is documented in the FAIR statement in the thesis appendix.
 
 ## Licence
 

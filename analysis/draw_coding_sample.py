@@ -11,8 +11,7 @@ Nesting : within each band the frame is shuffled once (seed 2026); every model t
           shuffled list. A model with a smaller quota therefore codes a subset of the answers of a model with a
           larger quota, so all three models are coded on the same answers where quotas overlap
           (40 + 55 + 28 = 123 distinct answers, 300 codings).
-Verifier: the 123 answers are split between the two authors so that each verifies 150 codings and all codings
-          of one answer go to the same person.
+Verifier: all 300 codings are verified by Ibrahim Ahmed.
 
 Usage: python draw_coding_sample.py "<thesis folder>"   (run after rq1_full_analysis.py)
 Writes: 05. Results/Full Runs/Analysis (RQ1-RQ3)/coding_sample.csv
@@ -64,23 +63,8 @@ for b in BANDS:
             rows.append({"identifier": i, "model": m, "band": b, "rank_in_band": rank})
 S = pd.DataFrame(rows)
 
-# verifier split: whole answers, 150 codings each (greedy on a seeded order, then exact repair)
-per_ans = S.groupby("identifier").size().sample(frac=1, random_state=SEED)
-assign, tot = {}, {"Ibrahim": 0, "Ali": 0}
-for i, k in per_ans.items():
-    who = "Ibrahim" if tot["Ibrahim"] <= tot["Ali"] else "Ali"
-    assign[i] = who
-    tot[who] += k
-# exact repair: move one-coding answers from the heavier to the lighter verifier until 150 / 150
-for i, k in per_ans[per_ans == 1].items():
-    heavy, light = sorted(tot, key=tot.get, reverse=True)
-    if tot[heavy] - tot[light] < 2:
-        break
-    if assign[i] == heavy:
-        assign[i] = light
-        tot[heavy] -= 1
-        tot[light] += 1
-S["verifier"] = S.identifier.map(assign)
+# all 300 codings were verified by one person
+S["verifier"] = "Ibrahim"
 S = S.merge(frame[["identifier", "score_TA"]], on="identifier").sort_values(["identifier", "model"])
 S.to_csv(A / "coding_sample.csv", index=False)
 print("allocation:", alloc)
